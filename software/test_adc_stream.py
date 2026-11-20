@@ -9,8 +9,10 @@ Usage:
 
 Checks:
   1. Device identity (WhoAmI from device.yml) and version info.
-  2. Event rate, timestamp spacing and values of ADC in Active mode.
-  3. No ADC events in Standby mode.
+  2. Event rate, timestamp spacing and values of ADC in Active mode, at the
+     default EventRate (10 kHz) and at 1 kHz.
+  3. DigitalOut events (printed only; they depend on the light on the board).
+  4. No ADC events in Standby mode.
 """
 import argparse
 import threading
@@ -22,7 +24,7 @@ from harp import serial
 from harp.device import core, schema
 
 DEVICE_YML = Path(__file__).resolve().parents[1] / "device.yml"
-EXPECTED_RATE_HZ = 1000
+DEFAULT_RATE_HZ = 10000
 RATE_TOLERANCE = 0.05  # fraction
 
 
@@ -56,17 +58,18 @@ class Collector:
 
 
 def collect(device, dev, mode: core.OperationMode, seconds: float):
-    """Stay in `mode` for `seconds`, then return to Standby. Return ADC events."""
-    adc = Collector()
-    with device.subscribe(dev.ADC, adc):
+    """Stay in `mode` for `seconds`, then return to Standby.
+    Return (ADC events, DigitalOut events)."""
+    adc, dout = Collector(), Collector()
+    with device.subscribe(dev.ADC, adc), device.subscribe(dev.DigitalOut, dout):
         set_op_mode(device, mode)
         time.sleep(seconds)
         set_op_mode(device, core.OperationMode.STANDBY)
         time.sleep(0.2)  # Let in-flight events drain.
-    return adc.take()
+    return adc.take(), dout.take()
 
 
-def summarize(events, seconds: float) -> bool:
+def summarize(events, seconds: float, expected_rate_hz: int) -> bool:
     if not events:
         print("  no events")
         return False
@@ -81,7 +84,7 @@ def summarize(events, seconds: float) -> bool:
     for ch in range(2):
         print(f"  ADC{ch} mean {values[:, ch].mean():.2f} "
               f"(min {values[:, ch].min()}, max {values[:, ch].max()})")
-    return abs(rate - EXPECTED_RATE_HZ) <= EXPECTED_RATE_HZ * RATE_TOLERANCE
+    return abs(rate - expected_rate_hz) <= expected_rate_hz * RATE_TOLERANCE
 
 
 def main() -> None:
@@ -105,12 +108,23 @@ def main() -> None:
 
         print(f"\nOn-demand read: ADC = {device.read(dev.ADC).payload}")
 
-        print(f"\nActive mode, {args.seconds} s:")
-        events = collect(device, dev, core.OperationMode.ACTIVE, args.seconds)
-        results["ADC rate"] = summarize(events, args.seconds)
+        rate = device.read(dev.EventRate).payload
+        print(f"EventRate: {rate} Hz, Threshold: "
+              f"{device.read(dev.Threshold).payload} counts")
+        results["Default EventRate"] = rate == DEFAULT_RATE_HZ
+
+        for rate in (DEFAULT_RATE_HZ, 1000):
+            device.write(dev.EventRate, rate)
+            print(f"\nActive mode at {rate} Hz, {args.seconds} s:")
+            events, dout = collect(device, dev, core.OperationMode.ACTIVE,
+                                   args.seconds)
+            results[f"ADC rate {rate} Hz"] = summarize(events, args.seconds, rate)
+            print(f"  DigitalOut events: {[(t, int(p)) for t, p in dout[:10]]}"
+                  f"{' ...' if len(dout) > 10 else ''}")
+        device.write(dev.EventRate, DEFAULT_RATE_HZ)
 
         print("\nStandby mode, 1 s:")
-        events = collect(device, dev, core.OperationMode.STANDBY, 1.0)
+        events, _ = collect(device, dev, core.OperationMode.STANDBY, 1.0)
         print(f"  ADC events: {len(events)}")
         results["No events in Standby"] = len(events) == 0
 

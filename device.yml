@@ -1,18 +1,37 @@
 device: PhotodiodeBoard
 whoAmI: 1412
-firmwareVersion: "0.0.0"
+firmwareVersion: "0.1.0"
 hardwareTargets: "0.0.0"
 registers:
   ADC:
     address: 32
-    type: U8
+    type: U16
     length: 2
     access: Event
-    description: Raw photodiode ADC readings for ADC0 and ADC1 (top 8 bits of the 12-bit conversion).
+    description: Photodiode ADC readings for ADC0 and ADC1, each the average of all 12-bit conversions in one averaging window. One event per window.
     payloadSpec:
       ADC0:
         offset: 0
-        description: Raw counts of ADC channel 0 (0-255).
+        description: Averaged counts of ADC channel 0 (0-4095).
       ADC1:
         offset: 1
-        description: Raw counts of ADC channel 1 (0-255).
+        description: Averaged counts of ADC channel 1 (0-4095).
+  EventRate:
+    address: 33
+    type: U16
+    access: Write
+    minValue: 100
+    maxValue: 25000
+    description: Averaging windows per second, in Hz. Sets the ADC event rate and the DigitalOut update rate. Must divide 250000 evenly (e.g. 1000, 2000, 5000, 10000, 12500, 25000). Default 10000.
+  Threshold:
+    address: 34
+    type: U16
+    access: Write
+    minValue: 0
+    maxValue: 4095
+    description: DigitalOut (GPIO26) goes high when |ADC0 - ADC1| <= Threshold, in averaged counts. Default 64.
+  DigitalOut:
+    address: 35
+    type: U8
+    access: Event
+    description: State of GPIO26 (1 when the two channels are equal within Threshold). Sent as an event whenever it changes.
