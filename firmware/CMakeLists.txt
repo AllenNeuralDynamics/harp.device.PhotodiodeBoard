@@ -1,3 +1,19 @@
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion 2.3.1)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.1)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
+set(PICO_BOARD pico CACHE STRING "Board type")
+
 cmake_minimum_required(VERSION 3.13)
 find_package(Git REQUIRED)
 execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD OUTPUT_VARIABLE COMMIT_ID OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -54,7 +70,8 @@ add_executable(${PROJECT_NAME}
 
 include_directories(inc ${GENERATED_INC_DIR})
 
-target_link_libraries(${PROJECT_NAME} harp_c_app harp_sync pico_stdlib hardware_adc)
+target_link_libraries(${PROJECT_NAME} harp_c_app harp_sync pico_stdlib hardware_adc
+                      hardware_dma)
 
 pico_add_extra_outputs(${PROJECT_NAME})
 
